@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Text-to-SQL 数据问答助手</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/element-plus/dist/index.full.min.js"></script>
+    <script src="config.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f0f2f5;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 12px;
+        }
+
+        #app {
+            width: 100%;
+            max-width: 960px;
+            height: 95vh;
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 8px 40px rgba(0,0,0,0.15);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* ---- 头部 ---- */
+        .header {
+            background: linear-gradient(135deg, #1890ff, #096dd9);
+            color: #fff;
+            padding: 16px 24px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .header h1 { font-size: 18px; font-weight: 700; letter-spacing: 2px; }
+        .header .subtitle { font-size: 12px; opacity: 0.8; margin-top: 4px; font-weight: 400; }
+
+        /* ---- 聊天区域 ---- */
+        .chat-container {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            background-color: #f7f8fa;
+        }
+        .chat-container::-webkit-scrollbar { width: 6px; }
+        .chat-container::-webkit-scrollbar-track { background: transparent; }
+        .chat-container::-webkit-scrollbar-thumb { background: #d0d5dd; border-radius: 3px; }
+
+        /* ---- 消息气泡 ---- */
+        .message { display: flex; max-width: 88%; align-items: flex-start; }
+        .message.user { align-self: flex-end; flex-direction: row-reverse; }
+        .message.ai { align-self: flex-start; }
+
+        .avatar {
+            width: 38px; height: 38px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; color: #fff; flex-shrink: 0; font-size: 13px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
+        .message.user .avatar { background: linear-gradient(135deg, #52c41a, #73d13d); margin-left: 12px; }
+        .message.ai .avatar  { background: linear-gradient(135deg, #1890ff, #40a9ff); margin-right: 12px; }
+
+        .bubble {
+            padding: 12px 16px;
+            border-radius: 10px;
+            line-height: 1.65;
+            word-wrap: break-word;
+            font-size: 14.5px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        }
+        .message.user .bubble { background: #e6f7ff; color: #003a8c; border-top-right-radius: 4px; }
+        .message.ai .bubble  { background: #fff; color: #333; border-top-left-radius: 4px; }
+
+        /* AI 表格消息气泡更宽 */
+        .message.ai .bubble.has-table { max-width: 100%; padding: 20px; }
+
+        /* 加载中 */
+        .bubble.loading { color: #999; }
+        .bubble.loading .dot-anim::after {
+            content: ''; animation: dots 1.4s infinite;
+        }
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60%, 100% { content: '...'; }
+        }
+
+        /* ---- 数据库标签 ---- */
+        .db-tag {
+            display: inline-flex; align-items: center; gap: 4px;
+            background: #f0f5ff; color: #2f54eb; border: 1px solid #d6e4ff;
+            border-radius: 4px; padding: 3px 10px; font-size: 12px;
+            margin-bottom: 16px;
+        }
+
+        /* ---- SQL 代码块 ---- */
+        .sql-block {
+            margin-bottom: 18px;
+            background: #f6f8fa;
+            border: 1px solid #e1e4e8;
+            border-left: 4px solid #1890ff;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        .sql-block .sql-header {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 8px 14px;
+            background: #e8edf2;
+            border-bottom: 1px solid #e1e4e8;
+        }
+        .sql-block .sql-header span {
+            font-size: 12px; font-weight: 700; color: #57606a;
+            letter-spacing: 1px; text-transform: uppercase;
+        }
+        .sql-block .sql-header button {
+            border: none; background: transparent; color: #57606a;
+            cursor: pointer; font-size: 12px; padding: 2px 8px;
+            border-radius: 4px; transition: all 0.2s;
+        }
+        .sql-block .sql-header button:hover { background: #d0d7de; color: #24292f; }
+        .sql-block .sql-body {
+            padding: 14px 16px;
+            font-family: "Cascadia Code", "Fira Code", Consolas, "Source Code Pro", monospace;
+            font-size: 13px; line-height: 1.7;
+            color: #24292f;
+            overflow-x: auto; white-space: pre;
+            background: #f6f8fa;
+        }
+
+        /* ---- 结果表格区 ---- */
+        .result-section { margin-bottom: 18px; }
+        .section-label {
+            font-size: 12px; font-weight: 700; color: #57606a;
+            letter-spacing: 1px; text-transform: uppercase;
+            margin-bottom: 10px;
+            display: flex; align-items: center; gap: 6px;
+        }
+        .section-label::before {
+            content: ''; display: inline-block;
+            width: 3px; height: 14px; background: #1890ff; border-radius: 2px;
+        }
+        .table-wrapper {
+            border: 1px solid #e8e8e8; border-radius: 6px; overflow: hidden;
+        }
+
+        /* ---- 文本区域 ---- */
+        .text-section {
+            margin-top: 16px;
+            padding: 14px 16px;
+            background: #fafbfc;
+            border-radius: 6px;
+            border: 1px solid #f0f0f0;
+        }
+        .text-section .label {
+            font-size: 13px; font-weight: 700; color: #1890ff;
+            margin-bottom: 6px;
+        }
+        .text-section .body {
+            color: #555; font-size: 14px; line-height: 1.7; white-space: pre-wrap;
+        }
+
+        /* ---- 推荐问题 ----
+        .recommend-section {
+            margin-top: 16px;
+        }
+        .recommend-section .label {
+            font-size: 13px; font-weight: 700; color: #722ed1;
+            margin-bottom: 8px;
+        }
+        .recommend-section .body {
+            color: #555; font-size: 14px; line-height: 1.7; white-space: pre-wrap;
+            padding: 10px 14px;
+            background: #fafafa;
+            border-radius: 6px;
+            border-left: 3px solid #d3adf7;
+        }
+        ---- */
+
+        /* ---- Element Plus 表格微调 ---- */
+        .content .el-table {
+            font-size: 13px;
+            --el-table-header-bg-color: #fafbfc;
+        }
+        .content .el-table th.el-table__cell {
+            background-color: #fafbfc;
+            color: #444;
+            font-weight: 700;
+        }
+        .content .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+            background-color: #fafbfc;
+        }
+        .content .el-table__body tr:hover > td.el-table__cell {
+            background-color: #f0f5ff !important;
+        }
+
+        /* ---- 底部输入区 ---- */
+        .input-area {
+            padding: 14px 20px;
+            border-top: 1px solid #f0f0f0;
+            background: #fff;
+            display: flex; gap: 12px; align-items: center;
+            flex-shrink: 0;
+        }
+        .input-area input {
+            flex: 1;
+            padding: 11px 16px;
+            border: 1.5px solid #e8e8e8;
+            border-radius: 8px;
+            outline: none;
+            font-size: 14.5px;
+            background: #fafbfc;
+            transition: all 0.25s;
+        }
+        .input-area input:focus {
+            border-color: #1890ff;
+            background: #fff;
+            box-shadow: 0 0 0 3px rgba(24,144,255,0.1);
+        }
+        .input-area input::placeholder { color: #bfbfbf; }
+        .input-area button {
+            padding: 11px 28px;
+            background: linear-gradient(135deg, #1890ff, #096dd9);
+            color: #fff; border: none; border-radius: 8px;
+            cursor: pointer; font-size: 14.5px; font-weight: 600;
+            letter-spacing: 1px;
+            transition: all 0.25s;
+            white-space: nowrap;
+        }
+        .input-area button:hover { background: linear-gradient(135deg, #40a9ff, #1890ff); box-shadow: 0 4px 12px rgba(24,144,255,0.35); transform: translateY(-1px); }
+        .input-area button:disabled { background: #d9d9d9; color: #999; cursor: not-allowed; box-shadow: none; transform: none; }
+
+        /* ---- 空状态欢迎 ---- */
+        .welcome-tips { font-size: 13px; color: #999; margin-top: 6px; }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="header">
+            <h1>Text-to-SQL 数据问答助手</h1>
+            <div class="subtitle">基于智谱 AI + 人大金仓 KingbaseES</div>
+        </div>
+
+        <div class="chat-container" ref="chatBox">
+            <div v-for="(msg, index) in messages" :key="index" :class="['message', msg.role]">
+                <div class="avatar">{{ msg.role === 'user' ? '我' : 'AI' }}</div>
+
+                <!-- 用户消息 / 加载中 / 纯文本回退 -->
+                <div
+                    v-if="msg.role === 'user' || msg.isLoading || !msg.tableData"
+                    class="bubble"
+                    :class="{ 'loading': msg.isLoading }"
+                >{{ msg.content }}<span v-if="msg.isLoading" class="dot-anim"></span></div>
+
+                <!-- AI 消息，包含结构化数据 -->
+                <div v-else class="bubble has-table">
+
+                    <!-- 三阶段 Schema Linking 已校验的上下文 -->
+                    <div v-if="msg.schemaContext" class="text-section">
+                        <div class="label">Schema Linking</div>
+                        <div class="body">{{ msg.schemaContext }}</div>
+                    </div>
+
+                    <!-- 数据库 -->
+                    <div v-if="msg.database" class="db-tag">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                        {{ msg.database }}
+                    </div>
+
+                    <!-- SQL -->
+                    <div v-if="msg.sql" class="sql-block">
+                        <div class="sql-header">
+                            <span>SQL</span>
+                            <button @click="copySql(msg.sql)">复制</button>
+                        </div>
+                        <div class="sql-body">{{ msg.sql }}</div>
+                    </div>
+
+                    <!-- 查询结果 -->
+                    <div class="result-section">
+                        <div class="section-label">查询结果</div>
+                        <div class="table-wrapper">
+                            <el-table
+                                :data="msg.tableData"
+                                border
+                                stripe
+                                style="width: 100%"
+                                max-height="360"
+                            >
+                                <el-table-column
+                                    v-for="col in msg.tableColumns"
+                                    :key="col"
+                                    :prop="col"
+                                    :label="columnLabel(col)"
+                                    :min-width="120"
+                                />
+                            </el-table>
+                        </div>
+                    </div>
+
+                    <!-- 数据解释 -->
+                    <div v-if="msg.explanation" class="text-section">
+                        <div class="label">数据解释</div>
+                        <div class="body">{{ msg.explanation }}</div>
+                    </div>
+
+                    <!--
+                    <div v-if="msg.recommendation" class="recommend-section">
+                        <div class="label">推荐您继续提问</div>
+                        <div class="body">{{ msg.recommendation }}</div>
+                    </div>
+                    -->
+
+                </div>
+            </div>
+        </div>
+
+        <div class="input-area">
+            <input
+                v-model="inputText"
+                @keyup.enter="sendMessage"
+                placeholder="查询事件组编号、标题和填报人..."
+                :disabled="isLoading"
+            />
+            <button @click="sendMessage" :disabled="isLoading || !inputText.trim()">
+                {{ isLoading ? '查询中...' : '发送' }}
+            </button>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const COLUMN_LABEL_MAP = {
+                    'ch_name':       '机场名称',
+                    'flight_dep':    '航班量',
+                    'flight_no':     '航班号',
+                    'dep_airport':   '出发机场',
+                    'arr_airport':   '到达机场',
+                    'passenger':     '旅客量',
+                    'cargo':         '货邮量',
+                    'date':          '日期',
+                    'name':          '名称',
+                    'count':         '数量',
+                    'id':            'ID',
+                    'status':        '状态',
+                };
+
+                const columnLabel = (col) => {
+                    if (/[一-龥]/.test(col)) return col;
+                    return COLUMN_LABEL_MAP[col] || col;
+                };
+
+                const messages = reactive([
+                    { role: 'ai', content: '您好！我是数据库查询助手，请用自然语言描述您需要查询的数据。' }
+                ]);
+                const inputText = ref('');
+                const isLoading = ref(false);
+                const chatBox = ref(null);
+
+                const scrollToBottom = async () => {
+                    await nextTick();
+                    if (chatBox.value) {
+                        chatBox.value.scrollTop = chatBox.value.scrollHeight;
+                    }
+                };
+
+                const copySql = async (sql) => {
+                    try {
+                        await navigator.clipboard.writeText(sql);
+                        ElementPlus.ElMessage.success('SQL 已复制到剪贴板');
+                    } catch {
+                        ElementPlus.ElMessage.warning('复制失败，请手动选择复制');
+                    }
+                };
+
+                const parseResponse = (raw) => {
+                    const msg = {};
+
+                    const schemaMatch = raw.match(/^([\s\S]*?)(?=【执行SQL】)/);
+                    if (schemaMatch) msg.schemaContext = schemaMatch[1].trim();
+
+                    const sqlMatch = raw.match(/【执行SQL】\s*([\s\S]*?)(?=【查询结果】|$)/);
+                    if (sqlMatch) msg.sql = sqlMatch[1].trim();
+
+                    const resultRe = /【查询结果】\s*([\s\S]*?)(?=【database】|【数据解释】|【推荐您继续提问】|$)/;
+                    const resultMatch = raw.match(resultRe);
+
+                    if (resultMatch) {
+                        const jsonStr = resultMatch[1].trim();
+                        try {
+                            const parsed = JSON.parse(jsonStr);
+                            if (Array.isArray(parsed) && parsed.length > 0) {
+                                msg.tableData = parsed;
+                                msg.tableColumns = Object.keys(parsed[0]);
+                            }
+                        } catch (e) {
+                            console.error('JSON 解析失败，原始内容:', jsonStr, '\n错误:', e);
+                        }
+                    } else {
+                        console.warn('【查询结果】正则未匹配，原始响应:', raw);
+                    }
+
+                    const dbMatch = raw.match(/【database】\s*([\s\S]*?)(?=【推荐您继续提问】|$)/);
+                    if (dbMatch) msg.database = dbMatch[1].trim();
+
+                    const explainMatch = raw.match(/【数据解释】\s*([\s\S]*?)(?=【推荐您继续提问】|$)/);
+                    if (explainMatch) msg.explanation = explainMatch[1].trim();
+
+                    const recommendMatch = raw.match(/【推荐您继续提问】\s*([\s\S]*?)$/);
+                    if (recommendMatch) msg.recommendation = recommendMatch[1].trim();
+
+                    return msg;
+                };
+
+                const sendMessage = async () => {
+                    const text = inputText.value.trim();
+                    if (!text || isLoading.value) return;
+
+                    messages.push({ role: 'user', content: text });
+                    inputText.value = '';
+
+                    const loadingMsg = reactive({
+                        role: 'ai',
+                        content: '正在查询',
+                        isLoading: true,
+                    });
+                    messages.push(loadingMsg);
+                    isLoading.value = true;
+                    scrollToBottom();
+
+                    try {
+                        const baseUrl = window.APP_CONFIG?.apiBaseUrl || 'http://localhost:8088';
+                        const endpoint = window.APP_CONFIG?.chatEndpoint || '/api/chat';
+                        const response = await fetch(baseUrl + endpoint, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ userMessage: text }),
+                        });
+                        console.log(response)
+                        const resultText = await response.text();
+
+                        const parsed = parseResponse(resultText);
+
+                        loadingMsg.content       = resultText;
+                        loadingMsg.isLoading     = false;
+                        loadingMsg.schemaContext = parsed.schemaContext || '';
+                        loadingMsg.database      = parsed.database      || '';
+                        loadingMsg.sql           = parsed.sql           || '';
+                        loadingMsg.tableData     = parsed.tableData     || null;
+                        loadingMsg.tableColumns  = parsed.tableColumns  || [];
+                        loadingMsg.explanation   = parsed.explanation   || '';
+                        loadingMsg.recommendation = parsed.recommendation || '';
+                    } catch (error) {
+                        loadingMsg.content   = '网络请求失败，请检查后端服务是否启动。';
+                        loadingMsg.isLoading = false;
+                    } finally {
+                        isLoading.value = false;
+                        scrollToBottom();
+                    }
+                };
+
+                return {
+                    messages, inputText, isLoading, chatBox,
+                    sendMessage, columnLabel, copySql,
+                };
+            },
+        }).use(ElementPlus).mount('#app');
+    </script>
+</body>
+</html>

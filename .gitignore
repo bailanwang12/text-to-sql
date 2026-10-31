@@ -1,0 +1,12 @@
+# Project exclude paths
+/target/
+/src/main/resources/application.yml
+application-local.yml
+application-local.yaml
+.env
+.env.*
+!.env.example
+
+# IDE and local assistant settings
+.idea/
+.claude/
